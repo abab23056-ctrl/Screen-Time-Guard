@@ -1,0 +1,141 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Organize project files into clean Android structure
+        run: |
+          mkdir -p app/src/main/java/com/personal/screentimeguard
+
+          ROOT_SETTINGS=$(find . -name "settings.gradle" -not -path "./build_work/*" | head -n 1)
+          ROOT_BUILD=$(find . -name "build.gradle" -not -path "*/app/*" -not -path "./build_work/*" | head -n 1)
+          APP_BUILD=$(find . -path "*/app/build.gradle" -not -path "./build_work/*" | head -n 1)
+          MANIFEST=$(find . -name "AndroidManifest.xml" -not -path "./build_work/*" | head -n 1)
+          MAIN_KT=$(find . -name "MainActivity.kt" -not -path "./build_work/*" | head -n 1)
+          MON_KT=$(find . -name "MonitorService.kt" -not -path "./build_work/*" | head -n 1)
+          BLK_KT=$(find . -name "BlockActivity.kt" -not -path "./build_work/*" | head -n 1)
+
+          if [ -n "$ROOT_SETTINGS" ] && [ "$ROOT_SETTINGS" != "./settings.gradle" ]; then
+            cp "$ROOT_SETTINGS" ./settings.gradle
+          fi
+          if [ ! -f ./settings.gradle ]; then
+            cat << 'EOF' > ./settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "ScreenTimeGuard"
+          include ':app'
+          EOF
+          fi
+
+          if [ -n "$ROOT_BUILD" ] && [ "$ROOT_BUILD" != "./build.gradle" ]; then
+            cp "$ROOT_BUILD" ./build.gradle
+          fi
+          if [ ! -f ./build.gradle ]; then
+            cat << 'EOF' > ./build.gradle
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+          }
+          EOF
+          fi
+
+          if [ -n "$APP_BUILD" ] && [ "$APP_BUILD" != "./app/build.gradle" ]; then
+            cp "$APP_BUILD" ./app/build.gradle
+          fi
+          if [ ! -f ./app/build.gradle ]; then
+            cat << 'EOF' > ./app/build.gradle
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.personal.screentimeguard'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.personal.screentimeguard"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core-ktx:1.12.0'
+              implementation 'androidx.appcompat:appcompat:1.6.1'
+              implementation 'com.google.android.material:material:1.11.0'
+          }
+          EOF
+          fi
+
+          if [ -n "$MANIFEST" ] && [ "$MANIFEST" != "./app/src/main/AndroidManifest.xml" ]; then
+            cp "$MANIFEST" ./app/src/main/AndroidManifest.xml
+          fi
+
+          if [ -n "$MAIN_KT" ]; then
+            cp "$MAIN_KT" ./app/src/main/java/com/personal/screentimeguard/MainActivity.kt
+          fi
+          if [ -n "$MON_KT" ]; then
+            cp "$MON_KT" ./app/src/main/java/com/personal/screentimeguard/MonitorService.kt
+          fi
+          if [ -n "$BLK_KT" ]; then
+            cp "$BLK_KT" ./app/src/main/java/com/personal/screentimeguard/BlockActivity.kt
+          fi
+
+          ls -la app/src/main app/src/main/java/com/personal/screentimeguard
+
+      - name: Generate Gradle Wrapper & Build APK
+        run: |
+          gradle wrapper --gradle-version 8.5
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenTimeGuard-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
